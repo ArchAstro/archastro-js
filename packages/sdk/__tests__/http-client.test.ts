@@ -485,3 +485,43 @@ describe("HttpClient.streamSSE", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("HttpClient.requestRaw", () => {
+  const rawResponse = () =>
+    ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "application/json" }),
+      arrayBuffer: async () => new TextEncoder().encode('{"results":[]}').buffer,
+    }) as unknown as Response;
+
+  it("POSTs a JSON body for raw endpoints such as app database queries", async () => {
+    const fetchMock = vi.fn(async () => rawResponse());
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new HttpClient({ baseUrl: "https://api.test", accessToken: "t" });
+
+    const result = await client.requestRaw("/api/v1/databases/main/query", {
+      method: "POST",
+      body: { sql: "select 1" },
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.test/api/v1/databases/main/query");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe('{"sql":"select 1"}');
+    expect((init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+    expect(new TextDecoder().decode(result.content)).toBe('{"results":[]}');
+  });
+
+  it("still sends a bodyless GET by default", async () => {
+    const fetchMock = vi.fn(async () => rawResponse());
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new HttpClient({ baseUrl: "https://api.test", accessToken: "t" });
+
+    await client.requestRaw("/api/v1/files/f/content");
+
+    const init = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1];
+    expect(init.method).toBe("GET");
+    expect(init.body).toBeUndefined();
+  });
+});
