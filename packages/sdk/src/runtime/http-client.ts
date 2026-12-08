@@ -189,6 +189,8 @@ export class HttpClient {
   async requestRaw(
     path: string,
     options: {
+      method?: string;
+      body?: unknown;
       headers?: Record<string, string>;
       query?: Record<string, QueryValue>;
     } = {}
@@ -200,20 +202,24 @@ export class HttpClient {
     }
 
     const doFetch = (): Promise<Response> => {
-      const { headers = {}, query } = options;
+      const { method = "GET", body, headers = {}, query } = options;
       const token = this.getToken();
+      // Raw POST endpoints (e.g. app database queries) take a JSON body.
+      const sendsBody = body !== undefined && method !== "GET" && method !== "HEAD";
 
       let url = `${this.config.baseUrl}${this.transformPath(path)}`;
       url = appendQueryString(url, query);
 
       return fetch(url, {
-        method: "GET",
+        method,
         credentials: this.config.credentials,
         headers: {
           ...(this.config.defaultHeaders || {}),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(sendsBody ? { "Content-Type": "application/json" } : {}),
           ...headers,
         },
+        ...(sendsBody ? { body: JSON.stringify(body) } : {}),
       });
     };
 
