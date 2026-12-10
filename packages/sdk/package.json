@@ -35,6 +35,7 @@
     "@stoplight/prism-cli": "^5.14.2",
     "@types/node": "^22.0.0",
     "@types/ws": "^8.5.0",
+    "esbuild": "^0.28.2",
     "typedoc": "^0.28.19",
     "typescript": "^5.4.0",
     "vitest": "^4.1.3",

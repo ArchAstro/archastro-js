@@ -95,6 +95,26 @@ export class HttpClient {
     this.config.onRefreshToken = handler;
   }
 
+  /**
+   * Run the refresh handler now, joining a refresh already in flight (the
+   * same one a 401 retry starts). Used by realtime transports that must hold
+   * a fresh token before they reconnect.
+   */
+  refreshAccessToken(): Promise<string> {
+    if (!this.config.onRefreshToken) {
+      return Promise.reject(new Error("No refresh handler is set"));
+    }
+    if (!this._refreshPromise) {
+      this._refreshPromise = this.config.onRefreshToken().finally(() => {
+        this._refreshPromise = null;
+      });
+    }
+    return this._refreshPromise.then((token) => {
+      this.config.accessToken = token;
+      return token;
+    });
+  }
+
   async request<T>(
     path: string,
     options: {

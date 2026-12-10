@@ -163,9 +163,9 @@ function extendWithCustomObjectSubscriptions<
 
     constructor(...args: any[]) {
       super(...args);
-      const config = (args[0] ?? {}) as PlatformClientConfig;
+      const config = (args[0] ?? {}) as CustomObjectSubscriptionsClientConfig;
       this.customObjectSubscriptions = customObjectSubscriptionsForClient(
-        { ...config, socketPath: options.socketPath },
+        { ...config, socketPath: options.socketPath ?? config.socketPath },
         this.http,
       );
     }
