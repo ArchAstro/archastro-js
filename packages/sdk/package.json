@@ -39,7 +39,7 @@
     "typedoc": "^0.28.19",
     "typescript": "^5.4.0",
     "vitest": "^4.1.3",
-    "ws": "^8.17.0"
+    "ws": "^8.23.2"
   },
   "keywords": [
     "archastro",
@@ -50,10 +50,10 @@
     "typescript"
   ],
   "optionalDependencies": {
-    "ws": "^8.17.0"
+    "ws": "^8.23.2"
   },
   "peerDependencies": {
-    "ws": "^8.17.0"
+    "ws": "^8.23.2"
   },
   "peerDependenciesMeta": {
     "ws": {
