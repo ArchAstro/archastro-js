@@ -9,7 +9,8 @@
     "clientExtensionModules": [
       "./custom-object-subscriptions.js",
       "./effective-access.js",
-      "./analytics.js"
+      "./analytics.js",
+      "./hosted-site.js"
     ]
   }
 }

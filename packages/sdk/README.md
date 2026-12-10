@@ -93,6 +93,9 @@ See [React Native guide](./docs/react-native.md).
 - [Integration scenarios](./docs/scenarios.md): read the current user, list
   teams, and create an agent with snippets that were smoke-tested against the
   local platform dev harness.
+- [Hosted sites](./docs/hosted-sites.md): pages on `<slug>.archastro.app` call
+  Platform through the site's own origin with `PlatformClient.forApp({})`, in
+  the site's `gateway` or `sdk` auth mode.
 - [Custom-object collaboration](./docs/custom-object-collaboration.md): team-owned
   objects, same-origin cookie authentication, realtime snapshots, reconnect
   recovery, presence, and React cleanup.

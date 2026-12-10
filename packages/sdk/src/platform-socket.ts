@@ -10,6 +10,11 @@ export interface PlatformSocketOptions {
   apiBaseUrl: string;
   /** Bearer token for direct platform connections. Omit for cookie-authenticated gateways. */
   accessToken?: string;
+  /**
+   * Reads the bearer token on every connect and reconnect instead of fixing
+   * it at creation. Takes precedence over `accessToken`.
+   */
+  getAccessToken?: () => string | undefined;
   /** Publishable key (pk_...) — optional for user JWT paths that only need token */
   publishableKey?: string;
   /** Explicit WebSocket path, including any same-origin gateway prefix. */
@@ -21,16 +26,22 @@ export interface PlatformSocketOptions {
  * Open a Socket to the platform ApiSocket with token (+ optional api_key) params.
  */
 export function createPlatformSocket(options: PlatformSocketOptions): Socket {
-  const params: Record<string, string> = {};
-  if (options.accessToken) {
-    params.token = options.accessToken;
-  }
-  if (options.publishableKey) {
-    params.api_key = options.publishableKey;
-  }
+  const params = (): Record<string, string> => {
+    const values: Record<string, string> = {};
+    const accessToken = options.getAccessToken
+      ? options.getAccessToken()
+      : options.accessToken;
+    if (accessToken) {
+      values.token = accessToken;
+    }
+    if (options.publishableKey) {
+      values.api_key = options.publishableKey;
+    }
+    return values;
+  };
   return new Socket(platformSocketUrl(options.apiBaseUrl, options.socketPath), {
     ...options.socketConfig,
-    params,
+    params: options.getAccessToken ? params : params(),
   });
 }
 

@@ -18,8 +18,12 @@ const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000;
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 export interface SocketConfig {
-  /** Query params appended to the WebSocket URL (e.g., { token, api_key }). */
-  params?: Record<string, string>;
+  /**
+   * Query params appended to the WebSocket URL (e.g., { token, api_key }).
+   * A function is called on every connect and reconnect, so a rotated token
+   * reaches the next connection.
+   */
+  params?: Record<string, string> | (() => Record<string, string>);
   /** Heartbeat interval in milliseconds (default 30000). */
   heartbeatIntervalMs?: number;
   /** Default timeout for push/join operations in milliseconds (default 10000). */
@@ -37,7 +41,7 @@ export type SocketEvent =
 
 export class Socket {
   private baseUrl: string;
-  private params: Record<string, string>;
+  private params: Record<string, string> | (() => Record<string, string>);
   private heartbeatIntervalMs: number;
   readonly timeoutMs: number;
   private backoff: number[];
@@ -76,7 +80,7 @@ export class Socket {
     // String-based query append — safe for ws:// on Hermes / React Native.
     return appendQueryParams(this.baseUrl, {
       vsn: "2.0.0",
-      ...this.params,
+      ...(typeof this.params === "function" ? this.params() : this.params),
     });
   }
 

@@ -25,7 +25,7 @@ export interface PasswordlessVerifyCodeInput {
   timezone?: string;
 }
 
-function mapTokens(data: Record<string, unknown>): AuthTokens {
+export function mapTokens(data: Record<string, unknown>): AuthTokens {
   return {
     tokenExpiry: data.expires_in as number | undefined,
     refreshToken: data.refresh_token as string | undefined,
@@ -50,7 +50,14 @@ export function extractUserFromAuthResponse(
  * (typically `client.http` with a publishable key header set).
  */
 export class PasswordlessAuth {
-  constructor(private http: HttpClient) {}
+  /**
+   * @param beforeSignIn - Runs before each call and may throw to refuse it
+   *   (a gateway-mode hosted site, whose gateway signs visitors in).
+   */
+  constructor(
+    private http: HttpClient,
+    private beforeSignIn: () => void = () => {},
+  ) {}
 
   /**
    * Start passwordless registration (sends email code).
@@ -58,6 +65,7 @@ export class PasswordlessAuth {
    * {@link requestLoginCode}.
    */
   async register(input: PasswordlessRegisterInput): Promise<void> {
+    this.beforeSignIn();
     const body: Record<string, unknown> = {
       email: input.email,
     };
@@ -73,6 +81,7 @@ export class PasswordlessAuth {
 
   /** Request a one-time login code for an existing user. */
   async requestLoginCode(input: PasswordlessLoginCodeInput): Promise<void> {
+    this.beforeSignIn();
     await this.http.request("/api/v1/auth/login/code", {
       method: "POST",
       body: { email: input.email },
@@ -87,6 +96,7 @@ export class PasswordlessAuth {
     user: Record<string, unknown> | null;
     raw: Record<string, unknown>;
   }> {
+    this.beforeSignIn();
     const body: Record<string, unknown> = {
       email: input.email,
       code: input.code,
