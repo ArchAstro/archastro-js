@@ -289,13 +289,14 @@ describe("forApp on a gateway-mode hosted site", () => {
     ]);
   });
 
-  it("never restores or sends a token left in storage", async () => {
-    const client = PlatformClient.forApp({
-      storage: memoryStorage({ accessToken: "stale", refreshToken: "stale-refresh", user }),
-    });
+  it("never restores or sends a token left in storage, and drops it", async () => {
+    // Left from when the site was in sdk mode.
+    const storage = memoryStorage({ accessToken: "stale", refreshToken: "stale-refresh", user });
+    const client = PlatformClient.forApp({ storage });
 
     expect(await client.restore()).toBeNull();
     expect(client.getSession()).toBeNull();
+    expect(await storage.load()).toBeNull();
     await client.users.me();
 
     expect(sent.map((r) => [r.url, r.authorization])).toEqual([
@@ -325,11 +326,14 @@ describe("forApp on a gateway-mode hosted site", () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
-  it("ignores a token set directly on the client", async () => {
+  it("ignores a token set directly on the client or its HttpClient", async () => {
     const client = PlatformClient.forApp({});
     client.setAccessToken("set-by-mistake");
     await client.users.me();
-    expect(sent[0]!.authorization).toBeNull();
+    client.http.setAccessToken("set-on-http");
+    await client.users.me();
+    expect(sent.map((r) => r.authorization)).toEqual([null, null]);
+    expect(client.http.getAccessToken()).toBeUndefined();
   });
 
   it("signs out through the gateway's logout route", async () => {
@@ -511,6 +515,40 @@ describe("forApp on an sdk-mode hosted site", () => {
     expect(`${url.host}${url.pathname}`).toBe("site.archastro.app/.archastro/socket/api/websocket");
     expect(url.searchParams.get("token")).toBe("site-access");
   });
+
+  it("refreshes an expired token before a custom-object subscription reconnects", async () => {
+    const RealtimePlatformClient = PlatformClient.extend(withCustomObjectSubscriptions);
+    const client = RealtimePlatformClient.forApp({});
+    await client.signIn({ accessToken: "site-access", refreshToken: "site-refresh", tokenExpiry: 60 }, user);
+
+    const subscription = client.customObjectSubscriptions.subscribe({
+      objectId: "cobj_1",
+      maxReconnectDelayMs: 20,
+      onSnapshot: () => {},
+      onUpdate: () => {},
+      onStateChange: () => {},
+      onError: () => {},
+    });
+    // The token is fresh: the first socket needs no refresh.
+    await vi.waitFor(() => expect(openedSockets).toHaveLength(1));
+    expect(sent).toEqual([]);
+
+    // Two minutes on the token has expired and Platform closes the socket.
+    const later = Date.now() + 120_000;
+    vi.spyOn(Date, "now").mockReturnValue(later);
+    openedSockets[0]!.serverClose(1000);
+
+    // The subscription refreshes through the proxy before its next socket.
+    await vi.waitFor(() => expect(openedSockets).toHaveLength(2));
+    subscription.close();
+    expect(openedSockets.map((s) => new URL(s.url).searchParams.get("token"))).toEqual([
+      "site-access",
+      "site-access-2",
+    ]);
+    expect(sent.map((r) => `${r.method} ${new URL(r.url).pathname}`)).toEqual([
+      "POST /.archastro/api/v1/auth/refresh",
+    ]);
+  });
 });
 
 describe("federated sign-in on an sdk-mode hosted site", () => {
@@ -538,6 +576,36 @@ describe("federated sign-in on an sdk-mode hosted site", () => {
       callback_path: "/signed-in",
     });
     expect(sent).toEqual([]);
+  });
+
+  it("refuses a callbackPath that is not a path on this site", async () => {
+    const client = PlatformClient.forApp({});
+    for (const callbackPath of [
+      "https://evil.example/cb",
+      "//evil.example/cb",
+      "/\\evil.example",
+      "javascript:alert(1)",
+      "auth/callback",
+      "/a b",
+      "/\tcb",
+    ]) {
+      await expect(client.startFederatedSignIn("github", { callbackPath })).rejects.toThrow(
+        /callbackPath/,
+      );
+    }
+    expect(pageStorage.has(pendingKey)).toBe(false);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("takes only its code out of the fragment and keeps the rest", async () => {
+    const client = PlatformClient.forApp({});
+    pageStorage.set(pendingKey, JSON.stringify({ verifier: "page-verifier", startedAt: Date.now() }));
+    placePage("/auth/callback", "?tab=1", "#archastro_code=one-time&view=inbox");
+
+    await client.completeFederatedSignIn();
+
+    expect(sent[0]!.body).toEqual({ code: "one-time", code_verifier: "page-verifier" });
+    expect(replaceState).toHaveBeenCalledWith({ page: 1 }, "", "/auth/callback?tab=1#view=inbox");
   });
 
   it("finishes on the return page: redeems the code with the verifier and replaces the session", async () => {
@@ -631,11 +699,22 @@ describe("federated sign-in on an sdk-mode hosted site", () => {
 
     // Platform sent the browser back with an error for this tab's attempt.
     pageStorage.set(pendingKey, JSON.stringify({ verifier: "v", startedAt: Date.now() }));
-    await expect(client.completeFederatedSignIn()).rejects.toMatchObject({
-      code: "federated_sign_in_failed",
-      message: expect.stringContaining("no_org_access"),
-    });
+    placePage("/auth/callback", "?error=no_org_access&tab=2", "#/inbox");
+    const error = await client.completeFederatedSignIn().catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: "federated_sign_in_failed", reason: "no_org_access" });
+    expect((error as Error).message).not.toContain("no_org_access");
+    // Only the error leaves the address; the app's query and fragment stay.
+    expect(replaceState).toHaveBeenCalledWith({ page: 1 }, "", "/auth/callback?tab=2#/inbox");
     expect(pageStorage.has(pendingKey)).toBe(false);
+
+    // A value that is not a plain reason code is not passed on.
+    pageStorage.set(pendingKey, JSON.stringify({ verifier: "v", startedAt: Date.now() }));
+    placePage("/auth/callback", "?error=%3Cimg%20src%3Dx%3E", "");
+    const odd = await client.completeFederatedSignIn().catch((e: unknown) => e);
+    expect(odd).toMatchObject({ code: "federated_sign_in_failed" });
+    expect((odd as { reason?: string }).reason).toBeUndefined();
+    expect((odd as Error).message).not.toContain("img");
+    expect(replaceState).toHaveBeenLastCalledWith({ page: 1 }, "", "/auth/callback");
     expect(sent).toEqual([]);
   });
 });

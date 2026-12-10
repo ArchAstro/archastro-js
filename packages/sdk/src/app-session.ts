@@ -233,6 +233,10 @@ export function forApp<TClient extends PlatformClient>(
     // A gateway-mode page holds no token: the gateway adds the visitor's.
     getAccessToken: () => (gatewaySignsIn ? undefined : current?.accessToken),
     socketPath,
+    // Custom-object subscriptions open a new socket on every reconnect; on an
+    // sdk site each one first refreshes a token that is due.
+    refreshAccessTokenIfDue:
+      hostedSite?.authMode === "sdk" ? () => refreshIfDue() : undefined,
   });
 
   // Auth calls that must carry no access token and never refresh first:
@@ -314,17 +318,21 @@ export function forApp<TClient extends PlatformClient>(
   });
 
   if (gatewaySignsIn) {
-    // The page never holds a token on a gateway site, even one set directly.
+    // The page never holds a token on a gateway site, even one set directly
+    // on the client or on its HttpClient (whose fallback would send it).
     app.setAccessToken = () => {};
     app.setRefreshToken = () => {};
+    client.http.setAccessToken = () => {};
   }
 
   app.getSession = () => current;
 
   app.restore = async () => {
-    // The gateway holds the visitor's session; a stored token is stale.
+    // The gateway holds the visitor's session; a stored token is stale (left
+    // from when the site was in sdk mode, say), so drop it from storage too.
     if (gatewaySignsIn) {
       current = null;
+      await storage.clear().catch(() => undefined);
       return null;
     }
     const stored = await storage.load();
@@ -404,9 +412,10 @@ export function forApp<TClient extends PlatformClient>(
   };
 
   // Platform closes a hosted site's socket when its access token expires.
-  // The socket reconnects on its own backoff and reads the token then, so on
-  // any close or failed connect refresh the token if it is due.
-  const refreshIfDue = () => {
+  // Before a socket (re)connects, refresh the token if it is due. Resolves
+  // once the refresh settles; a failed refresh is logged, not thrown, so the
+  // socket still tries and Platform's refusal reaches the caller.
+  const refreshIfDue = async (): Promise<void> => {
     const session = current;
     if (!session?.refreshToken) return;
     const expiresAt = accessTokenExpiresAt(
@@ -419,7 +428,7 @@ export function forApp<TClient extends PlatformClient>(
     ) {
       return;
     }
-    client.http.refreshAccessToken().catch((err: unknown) => {
+    await client.http.refreshAccessToken().catch((err: unknown) => {
       console.warn(
         "[@archastro/sdk] could not refresh the access token before reconnecting",
         err,
@@ -458,7 +467,7 @@ export function forApp<TClient extends PlatformClient>(
       socketConfig,
     });
     socket.onEvent((event) => {
-      if (event.type !== "open") refreshIfDue();
+      if (event.type !== "open") void refreshIfDue();
     });
     return socket;
   };

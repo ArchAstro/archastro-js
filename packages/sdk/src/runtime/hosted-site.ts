@@ -30,7 +30,11 @@ export interface HostedSite {
 
 /** Options for `startFederatedSignIn` on an `sdk` hosted site. */
 export interface HostedFederatedSignInOptions {
-  /** Site path Platform returns the browser to. Defaults to `/auth/callback`. */
+  /**
+   * Site path Platform returns the browser to. Defaults to `/auth/callback`.
+   * Must start with a single "/" (no "//", backslash, scheme, space or
+   * control character).
+   */
   callbackPath?: string;
 }
 
@@ -45,12 +49,17 @@ export type HostedSiteAuthErrorCode =
  *   visitors in before the page loads, so the page never signs in, refreshes
  *   or holds a token.
  * - `federated_sign_in_failed`: Google, GitHub or Stripe sign-in on an `sdk`
- *   site did not finish. The provider or Platform refused it (the message
- *   names Platform's reason, such as `no_org_access`), or this tab holds no
+ *   site did not finish. The provider or Platform refused it (`reason`
+ *   holds Platform's reason, such as `no_org_access`), or this tab holds no
  *   sign-in it started.
  */
 export class HostedSiteAuthError extends Error {
   readonly code: HostedSiteAuthErrorCode;
+  /**
+   * Platform's reason for a refused federated sign-in, such as
+   * `no_org_access`. Set only when the returned value is a plain identifier.
+   */
+  reason?: string;
 
   constructor(code: HostedSiteAuthErrorCode, message?: string) {
     super(
@@ -169,10 +178,7 @@ export function resolveHostedSite(): HostedSite | null {
  * a location, the resolved URL must also keep the page's origin.
  */
 function isSameOriginPath(base: string): boolean {
-  // eslint-disable-next-line no-control-regex
-  if (!/^\/(?![/\\])/.test(base) || /[\\\x00-\x20\x7f]/.test(base)) {
-    return false;
-  }
+  if (!isSitePath(base)) return false;
   const origin = pageOrigin();
   if (!origin) return true;
   try {
@@ -180,6 +186,12 @@ function isSameOriginPath(base: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** A single leading "/" and no backslash, space or control character. */
+function isSitePath(path: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  return /^\/(?![/\\])/.test(path) && !/[\\\x00-\x20\x7f]/.test(path);
 }
 
 function pageOrigin(): string | null {
@@ -236,6 +248,12 @@ export async function startHostedFederatedSignIn(
   provider: string,
   options: HostedFederatedSignInOptions = {},
 ): Promise<void> {
+  const callbackPath = options.callbackPath ?? "/auth/callback";
+  if (!isSitePath(callbackPath)) {
+    throw new TypeError(
+      'callbackPath must be a path on this site starting with a single "/"',
+    );
+  }
   const { location, sessionStorage } = browser();
   const subtle = globalThis.crypto?.subtle;
   if (!subtle || !sessionStorage || typeof location?.assign !== "function") {
@@ -258,7 +276,7 @@ export async function startHostedFederatedSignIn(
   }
   const params = new URLSearchParams({
     code_challenge: challenge,
-    callback_path: options.callbackPath ?? "/auth/callback",
+    callback_path: callbackPath,
   });
   location.assign(
     `${HOSTED_FEDERATED_START_PATH}/${encodeURIComponent(provider)}?${params}`,
@@ -280,25 +298,30 @@ export function takeHostedFederatedReturn(): {
 } | null {
   const { location, history, sessionStorage } = browser();
   if (!location || !sessionStorage) return null;
-  const code = new URLSearchParams(location.hash.replace(/^#/, "")).get(
-    HOSTED_FEDERATED_CODE_PARAM,
-  );
-  const failure = new URLSearchParams(location.search).get("error");
+  const hash = splitParams(location.hash.replace(/^#/, ""), HOSTED_FEDERATED_CODE_PARAM);
+  const search = splitParams(location.search.replace(/^\?/, ""), "error");
+  const code = hash.value;
+  const failure = search.value;
   const pending = livePending(sessionStorage.getItem(HOSTED_FEDERATED_PENDING_KEY));
   // An error is this tab's only while its own sign-in is still live; any
   // other `?error=` belongs to the app.
-  if (!code && !(failure && pending)) {
+  if (!code && !(failure !== null && pending)) {
     return null;
   }
 
   sessionStorage.removeItem(HOSTED_FEDERATED_PENDING_KEY);
+  // Take only our parameter out of the address; the rest of the query and
+  // fragment (a hash router's route, say) stays.
+  const query = code ? location.search : search.rest ? `?${search.rest}` : "";
+  const fragment = code ? (hash.rest ? `#${hash.rest}` : "") : location.hash;
+  history?.replaceState(history.state, "", location.pathname + query + fragment);
   if (!code) {
-    throw new HostedSiteAuthError(
-      "federated_sign_in_failed",
-      `Federated sign-in did not finish: ${failure}`,
-    );
+    const error = new HostedSiteAuthError("federated_sign_in_failed");
+    // The value comes from the address bar: keep it only when it is a plain
+    // reason code, and never put it in the message.
+    if (failure && /^[A-Za-z0-9_.-]{1,64}$/.test(failure)) error.reason = failure;
+    throw error;
   }
-  history?.replaceState(history.state, "", location.pathname + location.search);
   if (!pending) {
     throw new HostedSiteAuthError(
       "federated_sign_in_failed",
@@ -306,6 +329,31 @@ export function takeHostedFederatedReturn(): {
     );
   }
   return { code, verifier: pending.verifier };
+}
+
+/**
+ * Finds `name=value` among the `&`-separated parts of a query or fragment.
+ * Returns its decoded value (null when absent, empty or undecodable) and the
+ * other parts joined back unchanged.
+ */
+function splitParams(
+  raw: string,
+  name: string,
+): { value: string | null; rest: string } {
+  let value: string | null = null;
+  const rest: string[] = [];
+  for (const part of raw ? raw.split("&") : []) {
+    if (!part.startsWith(`${name}=`)) {
+      rest.push(part);
+      continue;
+    }
+    try {
+      value = decodeURIComponent(part.slice(name.length + 1).replace(/\+/g, " ")) || null;
+    } catch {
+      value = null;
+    }
+  }
+  return { value, rest: rest.join("&") };
 }
 
 /** The stored sign-in, when it is well formed and under 10 minutes old. */
