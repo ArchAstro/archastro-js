@@ -32,7 +32,7 @@
   },
   "devDependencies": {
     "@archastro/channel-harness": "^0.7.1",
-    "@stoplight/prism-cli": "^5.14.2",
+    "@stoplight/prism-cli": "^5.16.0",
     "@types/node": "^22.0.0",
     "@types/ws": "^8.5.0",
     "esbuild": "^0.28.2",
