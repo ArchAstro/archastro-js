@@ -85,14 +85,17 @@ const session = await client.completeFederatedSignIn();
 `startFederatedSignIn` keeps a PKCE verifier in this tab's `sessionStorage`
 and sends the browser to the site's gateway, which starts Platform's sign-in
 with the site's own address as the return. The site's address needs no
-callback registration with the provider.
+callback registration with the provider. `callbackPath` must be a path on
+the site that starts with a single `/`; anything else throws a `TypeError`.
 
 `completeFederatedSignIn` reads the one-time code Platform put in the URL
-fragment, removes it from the address bar, and redeems it with the verifier
+fragment, removes that parameter from the address bar (the rest of the query
+and fragment stay, so hash routers keep their route), and redeems it with the verifier
 through the proxy (`POST auth/federated/token`). It then signs in and ends
 the session it replaced. It resolves `null` on any other page, and throws
 `HostedSiteAuthError` (`federated_sign_in_failed`) when Platform refused the
-sign-in (the message names the reason, such as `no_org_access`) or this tab
+sign-in (its `reason` holds Platform's reason code, such as `no_org_access`;
+the `?error=` parameter is removed from the address) or this tab
 did not start a sign-in in the last 10 minutes. A code Platform refuses
 rejects with the `ApiError` and keeps the current session.
 
@@ -111,4 +114,5 @@ The socket connects to `wss://<site>/.archastro/socket/api/websocket`.
 Platform closes an `sdk` site's socket when its access token expires; on any
 close the client refreshes the token if it is due, so the reconnect sends a
 fresh one. Custom-object subscriptions (`withCustomObjectSubscriptions`) use
-the same site socket.
+the same site socket, and refresh a token that is due before each socket
+they open.

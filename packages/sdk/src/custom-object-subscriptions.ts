@@ -97,12 +97,19 @@ export interface CustomObjectSubscription<
   close(): void;
 }
 
-type SocketFactory = () => Socket;
+type SocketFactory = () => Socket | Promise<Socket>;
 type Unsubscribe = () => void;
 
 export interface CustomObjectSubscriptionsClientConfig
   extends PlatformClientConfig {
   socketPath?: string;
+  /**
+   * Runs before each socket is opened, including every reconnect. `forApp`
+   * on an `sdk` hosted site sets it to refresh an access token that is due,
+   * because Platform closes the socket when the token expires and the next
+   * socket would otherwise carry the expired one.
+   */
+  refreshAccessTokenIfDue?: () => Promise<void>;
 }
 
 export interface CustomObjectSubscriptionsExtensionOptions {
@@ -185,7 +192,7 @@ export function customObjectSubscriptionsForClient(
     ([name]) => name.toLowerCase() === "x-archastro-api-key",
   )?.[1];
 
-  return new CustomObjectSubscriptions(() =>
+  const makeSocket = () =>
     createPlatformSocket({
       apiBaseUrl: config.baseUrl ?? "https://platform.archastro.ai",
       accessToken: http.getAccessToken(),
@@ -196,7 +203,15 @@ export function customObjectSubscriptionsForClient(
           ? `${config.pathPrefix.replace(/\/+$/, "")}/socket`
           : undefined),
       socketConfig: { autoReconnect: false },
-    }),
+    });
+  const refreshIfDue = config.refreshAccessTokenIfDue;
+  return new CustomObjectSubscriptions(
+    refreshIfDue
+      ? async () => {
+          await refreshIfDue();
+          return makeSocket();
+        }
+      : makeSocket,
   );
 }
 
@@ -342,7 +357,11 @@ class ManagedCustomObjectSubscription<
     if (reconnecting) this.transition("reconnecting");
 
     try {
-      const socket = this.createSocket();
+      // A factory that returns a promise first refreshes the token; a plain
+      // one is used synchronously, as before.
+      const made = this.createSocket();
+      const socket = made instanceof Promise ? await made : made;
+      if (generation !== this.generation || this.isTerminal()) return;
       this.socket = socket;
       this.transportUnsubscribers.push(
         socket.onEvent((event) => {
