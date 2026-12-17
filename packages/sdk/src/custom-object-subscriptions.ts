@@ -797,12 +797,17 @@ function isRateLimitedPresenceError(error: unknown): boolean {
     return false;
   }
 
-  if (error.response === "rate_limited") return true;
+  if (isRateLimitedCode(error.response)) return true;
   if (!isRecord(error.response)) return false;
   const response = error.response;
-  return ["reason", "code", "error"].some(
-    (key) => response[key] === "rate_limited",
+  return ["reason", "code", "error"].some((key) =>
+    isRateLimitedCode(response[key]),
   );
+}
+
+// Platform has sent this code as an inspected Elixir atom, with a leading colon.
+function isRateLimitedCode(value: unknown): boolean {
+  return value === "rate_limited" || value === ":rate_limited";
 }
 
 function presenceNow(): number {

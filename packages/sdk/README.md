@@ -96,6 +96,8 @@ See [React Native guide](./docs/react-native.md).
 - [Hosted sites](./docs/hosted-sites.md): pages on `<slug>.archastro.app` call
   Platform through the site's own origin with `PlatformClient.forApp({})`, in
   the site's `gateway` or `sdk` auth mode.
+- [Live chat](./docs/live-chat.md): join a thread, load its history, show
+  messages as they send, and recover after a disconnect.
 - [Custom-object collaboration](./docs/custom-object-collaboration.md): team-owned
   objects, same-origin cookie authentication, realtime snapshots, reconnect
   recovery, presence, and React cleanup.

@@ -107,8 +107,13 @@ import { ApiChatChannel } from "@archastro/sdk";
 const socket = client.createSocket();
 await socket.connect();
 const chat = await ApiChatChannel.joinUserThread(socket, threadId);
-chat.onMessageAdded((message) => render(message));
+chat.onMessageAdded((payload) => {
+  render((payload as { message: ChatMessage }).message);
+});
 ```
+
+[Live chat](./live-chat.md) covers loading the history, showing a message while
+it sends, and recovering after the socket closes.
 
 The socket connects to `wss://<site>/.archastro/socket/api/websocket`.
 Platform closes an `sdk` site's socket when its access token expires; on any
