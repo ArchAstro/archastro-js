@@ -625,13 +625,14 @@ describe("CustomObjectSubscriptions", () => {
     ).toHaveLength(2);
   });
 
-  it("keeps the live transport when a presence update is rate limited", async () => {
+  // ":rate_limited" is what Platform sent through December 2026; see object_server.ex.
+  it.each(["rate_limited", ":rate_limited"])("keeps the live transport when a presence update is refused with %s", async (reason) => {
     vi.useFakeTimers();
     const socket = new FakeSocket(validSnapshot("System map"));
     socket.channelInstance.pushError = new ChannelReplyError(
       "presence_update",
       "api:object:cobj_diagram",
-      { reason: "rate_limited" },
+      { reason },
     );
     const states: CustomObjectConnectionState[] = [];
     const errors: unknown[] = [];

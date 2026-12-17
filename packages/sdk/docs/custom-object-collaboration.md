@@ -169,6 +169,19 @@ await subscription.save();
 subscription.close();
 ```
 
+`updatePresence` sends at most 20 updates a second and keeps the newest. The
+server may still refuse one that arrives too close to the last; the
+subscription stays `live` and the next update carries the position. Versions
+0.26.0 and earlier reconnect instead, so upgrade before you send pointer
+movement.
+
+### When the saved row catches up
+
+Open pages see an update at once. The database row is written about every 5
+seconds. HTTP reads and scripts that call `custom_objects.list` read that row,
+so they can be a few seconds behind. Call `await subscription.save()` before you
+trigger a script or an agent that must see the change.
+
 Connection states have these meanings:
 
 - `connecting`: the initial transport and channel join are in progress.

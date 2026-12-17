@@ -197,7 +197,7 @@ describe("CustomObjectSubscriptions real transport", () => {
       ],
       onMessage: {
         presence_update: [
-          { type: "replyError", payload: { reason: "rate_limited" } },
+          { type: "replyError", payload: { reason: ":rate_limited" } },
           { type: "autoReply" },
         ],
         save: [{ type: "autoReply" }],
